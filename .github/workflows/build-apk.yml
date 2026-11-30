@@ -1,0 +1,46 @@
+name: Compilar APK de ExamDrill
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - name: Preparar SDK de Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - run: npm ci || npm install
+      - run: npm test
+      - run: npm run build
+      - name: Preparar proyecto nativo
+        run: |
+          npx cap add android || true
+          manifest=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.RECORD_AUDIO' "$manifest"; then
+            sed -i '/<application/i\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$manifest"
+          fi
+          npx cap sync android
+      - name: Compilar APK de depuración
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ExamDrill-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
